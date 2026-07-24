@@ -2,7 +2,6 @@
 # ======================================================================
 # Import Libraries
 # ======================================================================
-
 import ast
 import warnings
 warnings.filterwarnings("ignore")
@@ -16,7 +15,6 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import OneHotEncoder
 sns.set_theme(style="darkgrid", palette="viridis")
 st.set_page_config(page_title="MovieIQ", page_icon="🎬", layout="wide")
-
 RANDOM_STATE = 42
 
 # ---------- data loading & cleaning ----------
@@ -110,10 +108,36 @@ st.sidebar.metric("Success rate (filtered)", f"{filtered['success'].mean():.1%}"
 st.title("MovieIQ — Predictive Analytics on Film Success")
 st.caption("A movie is labeled **successful** when its revenue is greater than its budget.")
 
-tab_overview, tab_eda, tab_stats, tab_model, tab_predict, tab_batch = st.tabs(
-    ["📊 Overview", "🔍 EDA", "📈 Statistical Tests", "🌲 Model Performance",
-     "🔮 Predict a Movie", "📁 Upload & Batch Predict"]
+tab_problem, tab_overview, tab_eda, tab_stats, tab_model, tab_predict, tab_batch, tab_insights = st.tabs(
+    ["🎯 Problem Statement", "📊 Overview", "🔍 EDA", "📈 Statistical Tests", "🌲 Model Performance",
+      "🔮 Predict a Movie", "📁 Upload & Batch Predict",  "💡 Insights & Recommendations"]
 )
+
+with tab_problem:
+    st.subheader("Problem Statement")
+    st.markdown(
+        """
+A movie is labeled **successful** if `revenue > budget`. Simple and transparent, though it
+ignores marketing spend, inflation, and time value of money.
+        """
+    )
+
+    st.subheader("Business Objective")
+    st.markdown(
+        """
+Predict, from a movie's basic attributes (budget, popularity, runtime, rating, genre),
+whether it's likely to succeed — and package it as a self-serve dashboard.
+
+**Stakeholders:** studios (flag risky projects before greenlighting) and investors
+(gauge risk before co-financing).
+
+**Approach:** clean data → EDA → statistical tests → train a Random Forest → ship as this
+dashboard.
+
+**Why classification?** We're predicting a category (success / not), not a number — the
+target is the binary `success` column.
+        """
+    )
 
 with tab_overview:
     c1, c2, c3, c4 = st.columns(4)
@@ -224,7 +248,7 @@ with tab_model:
 
     with st.expander("Full classification report"):
         st.text(m["report"])
-
+                
 with tab_predict:
     st.subheader("Will your movie succeed?")
     st.caption("Enter a hypothetical movie's details and get a live prediction from the trained Random Forest.")
@@ -266,6 +290,7 @@ with tab_batch:
         try:
             upload_df = pd.read_csv(uploaded_file)
 
+            # Derive primary_genre if the user gave `genres` instead (same format as movies.csv)
             if "primary_genre" not in upload_df.columns:
                 if "genres" in upload_df.columns:
                     upload_df["genre_list"] = upload_df["genres"].apply(parse_genres)
@@ -306,6 +331,58 @@ with tab_batch:
             st.error(f"Could not process file: {e}")
     else:
         st.info("Upload a CSV file above to get predictions for multiple movies at once.")
+
+with tab_insights:
+    st.subheader("Key Insights")
+
+    corr_br = df["budget"].corr(df["revenue"])
+    means = df.groupby("success")[["popularity", "runtime", "vote_average"]].mean()
+    pop_gap = (means.loc[1, "popularity"] - means.loc[0, "popularity"])
+    genre_success = df.groupby("primary_genre")["success"].mean().sort_values(ascending=False)
+    fi_top = model_result["feature_importance"].head(3)
+
+    st.markdown(
+        f"""
+- **Budget and revenue are strongly correlated (r = {corr_br:.2f})** — bigger budgets do tend to
+  earn more revenue, but with a lot of scatter, so a big budget is not a guarantee of a
+  proportionally big return.
+- **Genre has almost no effect on success rate.** {genre_success.index[0]} has the highest
+  success rate ({genre_success.iloc[0]:.1%}) and {genre_success.index[-1]} the lowest
+  ({genre_success.iloc[-1]:.1%}) — only a few points apart. The Chi-Square test in the
+  Statistical Tests tab confirms this isn't a statistically significant relationship.
+- **Popularity shows the clearest (though still modest) gap between successful and
+  unsuccessful movies** (Δ ≈ {pop_gap:.1f} points), and it's the only feature that came back
+  statistically significant in testing.
+- **The dataset is imbalanced** (~81% of movies are labeled successful), which makes plain
+  accuracy a misleading metric — the model is much better at confirming likely hits than at
+  flagging likely flops, which is usually the case a studio or investor cares about most.
+- **Top predictive features:** {", ".join(fi_top.index)} — genre-based features contribute
+  almost nothing to the model's predictions.
+        """
+    )
+
+    st.subheader("Recommendations")
+    st.markdown(
+        """
+1. **Don't over-index on genre** when greenlighting or evaluating a project — it shows no
+   meaningful statistical relationship with financial success in this data. Budget scale,
+   audience buzz (popularity), and expected reception (vote average) are more informative
+   signals.
+2. **Treat this model as a screening tool, not a verdict.** It's noticeably better at
+   confirming "this looks like a likely success" than at catching genuine risks — so it should
+   support human judgment, not replace it, especially for high-budget green-light decisions.
+3. **Address the class imbalance before relying on this more heavily.** Techniques like
+   SMOTE oversampling, class-weighted thresholds, or collecting more examples of unsuccessful
+   films would likely improve the model's ability to flag actual risk.
+4. **Enrich the feature set.** Real-world drivers of box-office outcomes — marketing spend,
+   franchise/IP status, star power, release timing/competition, critic reviews — aren't present
+   in this dataset. Adding them would likely improve predictive power substantially beyond the
+   five columns used here.
+5. **Use the "Upload & Batch Predict" tab for slate-level screening** — upload a shortlist of
+   candidate projects at once to quickly compare their predicted success probabilities side by
+   side, rather than evaluating one project at a time.
+        """
+    )
 
 st.markdown("---")
 st.caption("MovieIQ · Random Forest trained live on movies.csv on app startup (cached).")
