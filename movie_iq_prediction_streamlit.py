@@ -24,7 +24,7 @@ def parse_genres(genre_str):
         return [d["name"] for d in parsed if "name" in d]
     except (ValueError, SyntaxError, TypeError):
         return []
-
+    
 @st.cache_data
 def get_data():
     df = pd.read_csv("movies.csv")
@@ -88,18 +88,22 @@ def predict_single(model, encoder, budget, popularity, runtime, vote_average, pr
 # ================================================================
 df = get_data()
 model_result = get_model(df)
-
 st.sidebar.title("🎬 MovieIQ")
 st.sidebar.caption("Filter the dashboard")
-
 all_genres = sorted(df["primary_genre"].unique())
-selected_genres = st.sidebar.multiselect("Genre", all_genres, default=all_genres)
+true_min_vote = float(df["vote_average"].min())
+true_max_vote = float(df["vote_average"].max())
+if st.sidebar.button("🔄 Reset Filters"):
+    st.session_state["genre_filter"] = all_genres
+    st.session_state["vote_filter"] = true_min_vote
+selected_genres = st.sidebar.multiselect("Genre", all_genres, default=all_genres, key="genre_filter")
 min_vote = st.sidebar.slider(
     "Minimum vote average",
-    float(df["vote_average"].min()), float(df["vote_average"].max()),
-    float(df["vote_average"].min()), step=0.1,
+    true_min_vote, true_max_vote,
+    true_min_vote, step=0.1, key="vote_filter",
 )
 filtered = df[df["primary_genre"].isin(selected_genres) & (df["vote_average"] >= min_vote)]
+
 
 st.sidebar.markdown("---")
 st.sidebar.metric("Movies matching filters", len(filtered))
